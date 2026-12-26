@@ -1,0 +1,8 @@
+@tailwind base; @tailwind components; @tailwind utilities;
+body{@apply bg-navy text-white;font-family:Alexandria,system-ui,sans-serif}
+@layer components{
+.wrap{@apply mx-auto max-w-md p-5 space-y-3}
+.btn{@apply w-full rounded-xl bg-gold text-navy font-semibold p-3 disabled:opacity-50}
+.alt{@apply w-full rounded-xl border border-gold/50 bg-panel p-4 text-start disabled:opacity-50}
+.field{@apply w-full rounded-xl bg-panel border border-white/20 p-3}
+}
