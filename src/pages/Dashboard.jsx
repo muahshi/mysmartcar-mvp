@@ -13,6 +13,7 @@ addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvent 
 export default function Dashboard() {
   const [cars, setCars] = useState([]), [alerts, setAlerts] = useState([]), [note, setNote] = useState('')
   const [pushOn, setPushOn] = useState(false), [confirm, setConfirm] = useState(false)
+  const [owner, setOwner] = useState(null), [editing, setEditing] = useState(null), [clearing, setClearing] = useState(false)
   const [sending, setSending] = useState(false), lock = useRef(false)
   const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone
   const ios = /iphone|ipad/i.test(navigator.userAgent)
@@ -22,6 +23,8 @@ export default function Dashboard() {
     const a = await db.from('alerts').select('id, car_id, kind, created_at, seen_at, messages(id, sender, body)').order('created_at', { ascending: false }).limit(30)
     if (c.error || a.error) return setNote('Could not load. Check your connection.')
     setCars(c.data); setAlerts(a.data)
+    const o = await db.from('owners').select('id, name').maybeSingle()
+    setOwner(o.data)
   }
   useEffect(() => {
     load()
@@ -30,7 +33,8 @@ export default function Dashboard() {
     for (const table of ['alerts', 'messages']) ch.on('postgres_changes', { event: '*', schema: 'public', table }, load)
     ch.subscribe()
     addEventListener('focus', load)
-    return () => { db.removeChannel(ch); removeEventListener('focus', load) }
+    const timer = setInterval(load, 60000)
+    return () => { clearInterval(timer); db.removeChannel(ch); removeEventListener('focus', load) }
   }, [])
 
   const run = async q => { const { error } = await q; if (error) setNote(error.message); await load() }
@@ -50,7 +54,49 @@ export default function Dashboard() {
     if (error) return setNote(error.message)
     await db.auth.signOut({ scope: 'local' })
   }
-  const unread = alerts.filter(a => !a.seen_at).length
+  const isLive = a => Date.now() - new Date(a.created_at) < 2 * 3600000
+  const live = alerts.filter(isLive), history = alerts.filter(a => !isLive(a))
+  const unread = live.filter(a => !a.seen_at).length
+  const save = async (e, car) => {
+    e.preventDefault()
+    const { name, plate } = e.target.elements
+    const results = await Promise.all([
+      db.from('cars').update({ plate: plate.value.trim() || null }).eq('id', car.id),
+      db.from('owners').update({ name: name.value.trim() }).eq('id', owner.id)])
+    const error = results.find(r => r.error)?.error
+    if (error) return setNote('Could not save. ' + error.message)
+    setEditing(null); setNote('Saved.'); load()
+  }
+  const clearHistory = async () => {
+    if (!clearing) return setClearing(true)
+    await run(db.from('alerts').delete().in('id', history.map(a => a.id)))
+    setClearing(false)
+  }
+
+  const card = (a, open) => (
+    <article key={a.id} className={`rounded-2xl bg-panel p-4 space-y-3 border ${a.seen_at || !open ? 'border-white/10' : 'border-gold'}`}>
+        <div className="flex items-start gap-3">
+          <span className="text-2xl" aria-hidden="true">{KIND[a.kind][0]}</span>
+          <div className="flex-1">
+            <h2 className="font-semibold leading-snug">{KIND[a.kind][1]}</h2>
+            <p className="text-xs text-white/60">{ago(a.created_at)}</p>
+          </div>
+          {!a.seen_at && open && <span className="rounded-full bg-gold px-2 py-1 text-xs font-semibold text-navy">New</span>}
+        </div>
+        {[...a.messages].sort((x, y) => x.id - y.id).map(m => <p key={m.id} dir="auto"
+          className={`w-fit max-w-[85%] rounded-2xl px-3 py-2 text-sm ${m.sender === 'owner' ? 'ml-auto bg-gold text-navy' : 'bg-white/10'}`}>{m.body}</p>)}
+        {open && !a.seen_at && <button className="btn" onClick={() => run(seen(a.id))}>Mark seen</button>}
+        {open && <>
+        <div className="grid gap-2">
+          {QUICK.filter(q => !a.messages.some(m => m.sender === 'owner' && m.body === q)).map(q =>
+            <button key={q} disabled={sending} onClick={() => reply(a.id, q)} className="rounded-xl border border-gold/40 px-3 py-2 text-xs disabled:opacity-50">{q}</button>)}
+        </div>
+        <form className="flex gap-2" onSubmit={e => { e.preventDefault(); if (lock.current) return; reply(a.id, e.target.m.value); e.target.reset() }}>
+          <input name="m" dir="auto" required maxLength={300} placeholder="Type a reply" className="min-w-0 flex-1 rounded-xl border border-white/20 bg-navy px-3 py-2 text-sm" />
+          <button disabled={sending} className="rounded-xl bg-gold px-4 text-sm font-semibold text-navy disabled:opacity-50">Send</button>
+        </form>
+        </>}
+      </article>)
 
   return (
     <main className="wrap !space-y-4 pb-10">
@@ -73,40 +119,38 @@ export default function Dashboard() {
       {note && <p role="status" className="text-sm text-cyan">{note}</p>}
 
       {cars.map(c => { const on = c.status === 'active'; return (
-        <section key={c.id} className="rounded-2xl border border-gold/40 bg-gradient-to-br from-panel to-navy p-4 flex items-center gap-3">
-          <div className="flex-1">
-            <p className="text-2xl font-extrabold tracking-wide">{c.plate || c.id}</p>
-            <p className="text-xs text-white/60">Sticker {c.id} · {on ? 'Receiving alerts' : 'Paused'}</p>
+        <section key={c.id} className="rounded-2xl border border-gold/40 bg-gradient-to-br from-panel to-navy p-4 space-y-3">
+          <div className="flex items-center gap-3">
+            <div className="flex-1 min-w-0">
+              <p className="text-2xl font-extrabold tracking-wide break-words">{c.plate || c.id}</p>
+              <p className="text-xs text-white/60">{owner?.name} · {c.id} · {on ? 'Receiving alerts' : 'Paused'}</p>
+            </div>
+            <button role="switch" aria-checked={on} aria-label="Sticker active" onClick={() => run(db.from('cars').update({ status: on ? 'paused' : 'active' }).eq('id', c.id))}
+              className={`flex h-8 w-14 shrink-0 rounded-full p-1 ${on ? 'bg-gold justify-end' : 'bg-white/20 justify-start'}`}>
+              <span className="h-6 w-6 rounded-full bg-white" />
+            </button>
           </div>
-          <button role="switch" aria-checked={on} aria-label="Sticker active" onClick={() => run(db.from('cars').update({ status: on ? 'paused' : 'active' }).eq('id', c.id))}
-            className={`flex h-8 w-14 rounded-full p-1 ${on ? 'bg-gold justify-end' : 'bg-white/20 justify-start'}`}>
-            <span className="h-6 w-6 rounded-full bg-white" />
-          </button>
+          {editing === c.id && owner ? <form className="space-y-2" onSubmit={e => save(e, c)}>
+            <label className="block text-xs text-white/60">Your name<input name="name" className="field mt-1 text-white" required maxLength={60} defaultValue={owner.name} /></label>
+            <label className="block text-xs text-white/60">Car number<input name="plate" className="field mt-1 text-white" maxLength={20} defaultValue={c.plate || ''} /></label>
+            <button className="btn">Save</button>
+            <button type="button" className="w-full p-2 text-sm text-white/70" onClick={() => setEditing(null)}>Cancel</button>
+          </form> : <button className="text-sm text-cyan" onClick={() => setEditing(c.id)}>Edit name and car number</button>}
         </section>) })}
 
       {!alerts.length && <p className="rounded-2xl border border-dashed border-white/20 p-6 text-center text-sm text-white/60">No alerts yet. Scan your sticker from another phone to test.</p>}
 
-      {alerts.map(a => <article key={a.id} className={`rounded-2xl bg-panel p-4 space-y-3 border ${a.seen_at ? 'border-white/10' : 'border-gold'}`}>
-        <div className="flex items-start gap-3">
-          <span className="text-2xl" aria-hidden="true">{KIND[a.kind][0]}</span>
-          <div className="flex-1">
-            <h2 className="font-semibold leading-snug">{KIND[a.kind][1]}</h2>
-            <p className="text-xs text-white/60">{ago(a.created_at)}</p>
-          </div>
-          {!a.seen_at && <span className="rounded-full bg-gold px-2 py-1 text-xs font-semibold text-navy">New</span>}
+      {live.map(a => card(a, true))}
+      {!!alerts.length && !live.length && <p className="text-center text-sm text-white/60">No active alerts.</p>}
+
+      {!!history.length && <details className="rounded-2xl border border-white/10 p-3">
+        <summary className="cursor-pointer font-semibold">History ({history.length})</summary>
+        <div className="mt-3 space-y-3">
+          {history.map(a => card(a, false))}
+          <button className="w-full p-2 text-sm text-red-300" onClick={clearHistory}>{clearing ? 'Tap again to delete history' : 'Clear history'}</button>
+          <p className="text-center text-xs text-white/50">Alerts are deleted automatically after 7 days.</p>
         </div>
-        {[...a.messages].sort((x, y) => x.id - y.id).map(m => <p key={m.id} dir="auto"
-          className={`w-fit max-w-[85%] rounded-2xl px-3 py-2 text-sm ${m.sender === 'owner' ? 'ml-auto bg-gold text-navy' : 'bg-white/10'}`}>{m.body}</p>)}
-        {!a.seen_at && <button className="btn" onClick={() => run(seen(a.id))}>Mark seen</button>}
-        <div className="grid gap-2">
-          {QUICK.filter(q => !a.messages.some(m => m.sender === 'owner' && m.body === q)).map(q =>
-            <button key={q} disabled={sending} onClick={() => reply(a.id, q)} className="rounded-xl border border-gold/40 px-3 py-2 text-xs disabled:opacity-50">{q}</button>)}
-        </div>
-        <form className="flex gap-2" onSubmit={e => { e.preventDefault(); if (lock.current) return; reply(a.id, e.target.m.value); e.target.reset() }}>
-          <input name="m" dir="auto" required maxLength={300} placeholder="Type a reply" className="min-w-0 flex-1 rounded-xl border border-white/20 bg-navy px-3 py-2 text-sm" />
-          <button disabled={sending} className="rounded-xl bg-gold px-4 text-sm font-semibold text-navy disabled:opacity-50">Send</button>
-        </form>
-      </article>)}
+      </details>}
 
       <footer className="pt-4 text-center text-sm space-y-3">
         <button className="block w-full text-white/70" onClick={() => run(db.auth.signOut())}>Sign out</button>
