@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { db, enablePush } from '../lib'
+import Bi from './Bi'
 
 const QUICK = ['Coming in 2 minutes / قادم خلال دقيقتين', 'Thank you, checking now / شكراً، سأتحقق الآن']
 const KIND = { blocking: ['🚗', 'Your car is blocking someone'], window: ['🪟', 'Window open or lights on'], emergency: ['🚨', 'Emergency or tow alert'], custom: ['💬', 'New message'] }
@@ -14,6 +15,7 @@ export default function Dashboard() {
   const [cars, setCars] = useState([]), [alerts, setAlerts] = useState([]), [note, setNote] = useState('')
   const [pushOn, setPushOn] = useState(false), [confirm, setConfirm] = useState(false)
   const [owner, setOwner] = useState(null), [editing, setEditing] = useState(null), [clearing, setClearing] = useState(false)
+  const [testing, setTesting] = useState(false)
   const [sending, setSending] = useState(false), lock = useRef(false)
   const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone
   const ios = /iphone|ipad/i.test(navigator.userAgent)
@@ -73,23 +75,36 @@ export default function Dashboard() {
     setClearing(false)
   }
 
+  const test = async () => {
+    setTesting(true); setNote('Lock your phone now. The test arrives in about 8 seconds.')
+    const { data, error } = await db.functions.invoke('alert', { body: { test: true } })
+    setTesting(false)
+    setNote(error ? 'Test failed. Wait a minute and try again.' : data.sent ? 'Test sent. If nothing appeared, check your notification settings.' : 'No phone registered. Tap Turn on alerts first.')
+  }
+  const addCar = e => {
+    e.preventDefault()
+    const id = e.target.elements.sticker.value.trim().toUpperCase()
+    if (/^[A-Z0-9-]{3,20}$/.test(id) && !['APP', 'ACTIVATE'].includes(id)) location.assign('/' + id)
+    else setNote('Enter the ID printed with your sticker, like DXB-002.')
+  }
+
   const card = (a, open) => (
     <article key={a.id} className={`rounded-2xl bg-panel p-4 space-y-3 border ${a.seen_at || !open ? 'border-white/10' : 'border-gold'}`}>
         <div className="flex items-start gap-3">
           <span className="text-2xl" aria-hidden="true">{KIND[a.kind][0]}</span>
           <div className="flex-1">
             <h2 className="font-semibold leading-snug">{KIND[a.kind][1]}</h2>
-            <p className="text-xs text-white/60">{ago(a.created_at)}</p>
+            <p className="text-xs text-white/60">{cars.length > 1 ? (cars.find(c => c.id === a.car_id)?.plate || a.car_id) + ' · ' : ''}{ago(a.created_at)}</p>
           </div>
           {!a.seen_at && open && <span className="rounded-full bg-gold px-2 py-1 text-xs font-semibold text-navy">New</span>}
         </div>
         {[...a.messages].sort((x, y) => x.id - y.id).map(m => <p key={m.id} dir="auto"
-          className={`w-fit max-w-[85%] rounded-2xl px-3 py-2 text-sm ${m.sender === 'owner' ? 'ml-auto bg-gold text-navy' : 'bg-white/10'}`}>{m.body}</p>)}
+          className={`w-fit max-w-[85%] rounded-2xl px-3 py-2 text-sm ${m.sender === 'owner' ? 'ml-auto bg-gold text-navy' : 'bg-white/10'}`}><Bi text={m.body} /></p>)}
         {open && !a.seen_at && <button className="btn" onClick={() => run(seen(a.id))}>Mark seen</button>}
         {open && <>
         <div className="grid gap-2">
           {QUICK.filter(q => !a.messages.some(m => m.sender === 'owner' && m.body === q)).map(q =>
-            <button key={q} disabled={sending} onClick={() => reply(a.id, q)} className="rounded-xl border border-gold/40 px-3 py-2 text-xs disabled:opacity-50">{q}</button>)}
+            <button key={q} disabled={sending} onClick={() => reply(a.id, q)} className="rounded-xl border border-gold/40 px-3 py-2 text-xs disabled:opacity-50"><Bi text={q} /></button>)}
         </div>
         <form className="flex gap-2" onSubmit={e => { e.preventDefault(); if (lock.current) return; reply(a.id, e.target.m.value); e.target.reset() }}>
           <input name="m" dir="auto" required maxLength={300} placeholder="Type a reply" className="min-w-0 flex-1 rounded-xl border border-white/20 bg-navy px-3 py-2 text-sm" />
@@ -116,6 +131,7 @@ export default function Dashboard() {
         <p className="flex-1">{ios ? 'Tap Share, then Add to Home Screen.' : 'Add MySmartCar to your home screen.'}</p>
         {!ios && <button className="rounded-lg bg-gold px-3 py-2 font-semibold text-navy" onClick={() => installEvent ? installEvent.prompt() : setNote('Open the browser menu and choose Add to Home screen.')}>Install</button>}
       </section>}
+      {pushOn && <button className="w-full rounded-xl border border-cyan/40 p-2 text-sm text-cyan disabled:opacity-50" disabled={testing} onClick={test}>{testing ? 'Sending test…' : 'Send test alert'}</button>}
       {note && <p role="status" className="text-sm text-cyan">{note}</p>}
 
       {cars.map(c => { const on = c.status === 'active'; return (
@@ -137,6 +153,14 @@ export default function Dashboard() {
             <button type="button" className="w-full p-2 text-sm text-white/70" onClick={() => setEditing(null)}>Cancel</button>
           </form> : <button className="text-sm text-cyan" onClick={() => setEditing(c.id)}>Edit name and car number</button>}
         </section>) })}
+
+      {!!cars.length && <details className="rounded-2xl border border-white/10 p-3 text-sm">
+        <summary className="cursor-pointer text-cyan">+ Add another car</summary>
+        <form className="mt-3 flex gap-2" onSubmit={addCar}>
+          <input name="sticker" className="min-w-0 flex-1 rounded-xl border border-white/20 bg-panel px-3 py-2" placeholder="Sticker ID, e.g. DXB-002" aria-label="Sticker ID" required />
+          <button className="rounded-xl bg-gold px-4 font-semibold text-navy">Next</button>
+        </form>
+      </details>}
 
       {!alerts.length && <p className="rounded-2xl border border-dashed border-white/20 p-6 text-center text-sm text-white/60">No alerts yet. Scan your sticker from another phone to test.</p>}
 

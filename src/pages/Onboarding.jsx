@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { db } from '../lib'
 
 export function SignIn() {
@@ -22,6 +22,9 @@ const MSG = { bad_pin: 'Wrong activation PIN. Check the card that came with your
 
 export function Activate({ code }) {
   const [f, setF] = useState({ name: '', phone: '', plate: '', pin: '' }), [consent, setConsent] = useState(false), [err, setErr] = useState('')
+  useEffect(() => {
+    db.from('owners').select('name, phone').maybeSingle().then(({ data }) => { if (data) setF(v => ({ ...v, ...data })) })
+  }, [])
   async function submit(e) {
     e.preventDefault()
     const { data, error } = await db.rpc('activate', { code, ...f, consent })
