@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import { db, enablePush } from '../lib'
 import Bi from './Bi'
+import { Bell, BellOff, Car, Check, Download, Lightbulb, LogOut, MessageSquare, Plus, Send, Settings, Siren, Trash2 } from 'lucide-react'
 
 const QUICK = ['Coming in 2 minutes / قادم خلال دقيقتين', 'Thank you, checking now / شكراً، سأتحقق الآن']
-const KIND = { blocking: ['🚗', 'Your car is blocking someone'], window: ['🪟', 'Window open or lights on'], emergency: ['🚨', 'Emergency or tow alert'], custom: ['💬', 'New message'] }
+const KIND = { blocking: [Car, 'Your car is blocking someone'], window: [Lightbulb, 'Window open or lights on'], emergency: [Siren, 'Emergency or tow alert'], custom: [MessageSquare, 'New message'] }
 const ago = d => {
   const m = Math.floor((Date.now() - new Date(d)) / 60000)
   return m < 1 ? 'Just now' : m < 60 ? `${m} min ago` : new Date(d).toLocaleString('en-AE', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })
@@ -16,6 +17,7 @@ export default function Dashboard() {
   const [pushOn, setPushOn] = useState(false), [confirm, setConfirm] = useState(false)
   const [owner, setOwner] = useState(null), [editing, setEditing] = useState(null), [clearing, setClearing] = useState(false)
   const [testing, setTesting] = useState(false)
+  const [tab, setTab] = useState('active'), [menu, setMenu] = useState(false)
   const [sending, setSending] = useState(false), lock = useRef(false)
   const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone
   const ios = /iphone|ipad/i.test(navigator.userAgent)
@@ -88,10 +90,10 @@ export default function Dashboard() {
     else setNote('Enter the ID printed with your sticker, like DXB-002.')
   }
 
-  const card = (a, open) => (
-    <article key={a.id} className={`rounded-2xl bg-panel p-4 space-y-3 border ${a.seen_at || !open ? 'border-white/10' : 'border-gold'}`}>
+  const card = (a, open, Icon = KIND[a.kind][0]) => (
+    <article key={a.id} className={`glass p-4 space-y-3 ${a.seen_at || !open ? 'border-white/10' : 'border-gold'}`}>
         <div className="flex items-start gap-3">
-          <span className="text-2xl" aria-hidden="true">{KIND[a.kind][0]}</span>
+          <span className="rounded-xl bg-gold/15 p-2 text-gold"><Icon size={20} /></span>
           <div className="flex-1">
             <h2 className="font-semibold leading-snug">{KIND[a.kind][1]}</h2>
             <p className="text-xs text-white/60">{cars.length > 1 ? (cars.find(c => c.id === a.car_id)?.plate || a.car_id) + ' · ' : ''}{ago(a.created_at)}</p>
@@ -110,84 +112,85 @@ export default function Dashboard() {
         </div>
         <form className="flex gap-2" onSubmit={e => { e.preventDefault(); if (lock.current) return; reply(a.id, e.target.m.value); e.target.reset() }}>
           <input name="m" dir="auto" required maxLength={300} placeholder="Type a reply" className="min-w-0 flex-1 rounded-xl border border-white/20 bg-navy px-3 py-2 text-sm" />
-          <button disabled={sending} className="rounded-xl bg-gold px-4 text-sm font-semibold text-navy disabled:opacity-50">Send</button>
+          <button disabled={sending} className="rounded-xl bg-gold px-4 text-sm font-semibold text-navy disabled:opacity-50" aria-label="Send"><Send size={16} /></button>
         </form>
         </>}
       </article>)
+
+  const on = cars.some(c => c.status === 'active')
+  const status = !pushOn ? ['bg-amber-400', 'Alerts are off on this phone'] : !on ? ['bg-white/40', cars.length ? 'Paused' : 'No sticker linked yet']
+    : ['bg-green-400', unread ? `${unread} new alert${unread > 1 ? 's' : ''}` : 'All clear · Receiving alerts']
 
   return (
     <main className="wrap !space-y-4 pb-10">
       <header className="flex items-center gap-3">
         <img src="/icon-192.png" alt="" className="h-11 w-11 rounded-xl border border-gold/40" />
-        <div className="flex-1">
-          <h1 className="text-xl font-extrabold text-gold leading-tight">MySmartCar</h1>
-          <p className="text-xs text-white/60">{unread ? `${unread} new alert${unread > 1 ? 's' : ''}` : 'All clear'}</p>
-        </div>
-        <button onClick={alertsOn} className={`rounded-full border px-3 py-2 text-xs ${pushOn ? 'border-cyan/50 text-cyan' : 'border-red-300 text-red-300'}`}>
-          {pushOn ? '● Alerts on' : '○ Alerts off'}
-        </button>
+        <div className="flex-1"><h1 className="text-lg font-extrabold leading-tight text-gold">MySmartCar</h1><p className="text-xs text-white/50">{owner?.name}</p></div>
+        <button className="glass p-3" aria-label="Settings" aria-expanded={menu} onClick={() => { setMenu(!menu); setConfirm(false) }}><Settings size={20} /></button>
       </header>
 
-      {!pushOn && <button className="btn" onClick={alertsOn}>Turn on alerts</button>}
-      {!standalone && <section className="rounded-2xl border border-white/10 bg-panel p-3 text-sm flex items-center gap-3">
-        <p className="flex-1">{ios ? 'Tap Share, then Add to Home Screen.' : 'Add MySmartCar to your home screen.'}</p>
-        {!ios && <button className="rounded-lg bg-gold px-3 py-2 font-semibold text-navy" onClick={() => installEvent ? installEvent.prompt() : setNote('Open the browser menu and choose Add to Home screen.')}>Install</button>}
+      {menu && <section className="glass p-2">
+        <button className="row" onClick={alertsOn}>{pushOn ? <Bell size={18} className="text-cyan" /> : <BellOff size={18} />}{pushOn ? 'Alerts are on' : 'Turn on alerts'}</button>
+        {pushOn && <button className="row" disabled={testing} onClick={test}><Send size={18} />{testing ? 'Sending test…' : 'Send test alert'}</button>}
+        <details className="p-3 text-sm"><summary className="cursor-pointer">How to enable notifications</summary>
+          <ul className="mt-2 list-disc space-y-1 pl-5 text-white/60">
+            {(ios ? ['Use iOS 16.4 or later.', 'In Safari tap Share, then Add to Home Screen. Open that icon and turn on alerts.', 'Settings > Notifications > MySmartCar: allow, including Lock Screen.', 'Check that Focus is off.']
+              : ['Settings > Apps > MySmartCar or Chrome > Notifications: allow.', 'In the same app settings, set Battery to Unrestricted.', 'Check that Do Not Disturb is off.', 'Menu names differ between phones.']).map(t => <li key={t}>{t}</li>)}
+          </ul>
+        </details>
+        <details className="p-3 text-sm"><summary className="cursor-pointer"><Plus size={16} className="inline" /> Add another car</summary>
+          <form className="mt-3 flex gap-2" onSubmit={addCar}>
+            <input name="sticker" className="field min-w-0" placeholder="DXB-002" aria-label="Sticker ID" required />
+            <button className="rounded-xl bg-gold px-4 font-semibold text-navy">Next</button>
+          </form>
+        </details>
+        <button className="row" onClick={() => run(db.auth.signOut())}><LogOut size={18} />Sign out</button>
+        <button className="row text-red-300" onClick={remove}><Trash2 size={18} />{confirm ? 'Tap again to erase your account and data' : 'Delete my account and data'}</button>
       </section>}
-      {pushOn && <button className="w-full rounded-xl border border-cyan/40 p-2 text-sm text-cyan disabled:opacity-50" disabled={testing} onClick={test}>{testing ? 'Sending test…' : 'Send test alert'}</button>}
-      {note && <p role="status" className="text-sm text-cyan">{note}</p>}
-      {pushOn && <details className="text-sm text-white/70">
-        <summary className="cursor-pointer underline">No notification? How to enable</summary>
-        <ul className="mt-2 list-disc space-y-1 pl-5">
-          {(ios ? ['Use iOS 16.4 or later.', 'In Safari tap Share, then Add to Home Screen. Open MySmartCar from that icon and turn on alerts.', 'Settings > Notifications > MySmartCar: allow notifications and Lock Screen.', 'Check that Focus or Do Not Disturb is off.']
-            : ['Settings > Apps > MySmartCar or Chrome > Notifications: allow.', 'In the same app settings, open Battery and choose Unrestricted.', 'Check that Do Not Disturb is off.', 'Menu names differ between phones.']).map(t => <li key={t}>{t}</li>)}
-        </ul>
-      </details>}
 
-      {cars.map(c => { const on = c.status === 'active'; return (
-        <section key={c.id} className="rounded-2xl border border-gold/40 bg-gradient-to-br from-panel to-navy p-4 space-y-3">
-          <div className="flex items-center gap-3">
-            <div className="flex-1 min-w-0">
-              <p className="text-2xl font-extrabold tracking-wide break-words">{c.plate || c.id}</p>
-              <p className="text-xs text-white/60">{owner?.name} · {c.id} · {on ? 'Receiving alerts' : 'Paused'}</p>
-            </div>
-            <button role="switch" aria-checked={on} aria-label="Sticker active" onClick={() => run(db.from('cars').update({ status: on ? 'paused' : 'active' }).eq('id', c.id))}
-              className={`flex h-8 w-14 shrink-0 rounded-full p-1 ${on ? 'bg-gold justify-end' : 'bg-white/20 justify-start'}`}>
-              <span className="h-6 w-6 rounded-full bg-white" />
-            </button>
+      <div role="status" className="glass flex items-center gap-3 p-4">
+        <span className="relative flex h-3 w-3">{status[0] === 'bg-green-400' && <span className="absolute h-full w-full animate-ping rounded-full bg-green-400 opacity-60" />}<span className={`relative h-3 w-3 rounded-full ${status[0]}`} /></span>
+        <p className="flex-1 text-sm font-semibold">{status[1]}</p>
+        {!pushOn && <button className="rounded-lg bg-gold px-3 py-2 text-xs font-semibold text-navy" onClick={alertsOn}>Turn on</button>}
+      </div>
+      {note && <p role="status" className="text-sm text-cyan">{note}</p>}
+      {!standalone && <div className="glass flex items-center gap-3 p-3 text-sm"><Download size={18} className="text-gold" />
+        <p className="flex-1">{ios ? 'Tap Share, then Add to Home Screen.' : 'Add MySmartCar to your home screen.'}</p>
+        {!ios && <button className="font-semibold text-gold" onClick={() => installEvent ? installEvent.prompt() : setNote('Open the browser menu and choose Add to Home screen.')}>Install</button>}
+      </div>}
+
+      {cars.map(c => { const live_ = c.status === 'active'; return (
+        <section key={c.id} className="glass space-y-3 !border-gold/30 p-4">
+          <div className="flex items-center justify-between text-xs text-white/55">
+            <span>{c.id} · {live_ ? 'Active' : 'Paused'}</span>
+            <button role="switch" aria-checked={live_} aria-label="Sticker active" onClick={() => run(db.from('cars').update({ status: live_ ? 'paused' : 'active' }).eq('id', c.id))}
+              className={`flex h-7 w-12 rounded-full p-1 transition ${live_ ? 'bg-gold justify-end' : 'bg-white/20 justify-start'}`}><span className="h-5 w-5 rounded-full bg-white" /></button>
+          </div>
+          <div dir="ltr" className="mx-auto flex w-full max-w-[17rem] items-stretch overflow-hidden rounded-lg border-2 border-neutral-400 bg-gradient-to-b from-white to-neutral-200 text-neutral-900 shadow-lg shadow-black/50">
+            <div className="flex flex-col items-center justify-center border-r border-neutral-400 px-3 py-2 text-[10px] font-extrabold leading-tight"><span lang="ar">دبي</span><span>DUBAI</span></div>
+            <p className="flex-1 self-center py-2 text-center text-3xl font-extrabold tracking-[.15em]">{c.plate || '—'}</p>
           </div>
           {editing === c.id && owner ? <form className="space-y-2" onSubmit={e => save(e, c)}>
             <label className="block text-xs text-white/60">Your name<input name="name" className="field mt-1 text-white" required maxLength={60} defaultValue={owner.name} /></label>
             <label className="block text-xs text-white/60">Car number<input name="plate" className="field mt-1 text-white" maxLength={20} defaultValue={c.plate || ''} /></label>
             <button className="btn">Save</button>
             <button type="button" className="w-full p-2 text-sm text-white/70" onClick={() => setEditing(null)}>Cancel</button>
-          </form> : <button className="text-sm text-cyan" onClick={() => setEditing(c.id)}>Edit name and car number</button>}
+          </form> : <button className="w-full text-xs text-cyan" onClick={() => setEditing(c.id)}>Edit name and car number</button>}
         </section>) })}
 
-      {!!cars.length && <details className="rounded-2xl border border-white/10 p-3 text-sm">
-        <summary className="cursor-pointer text-cyan">+ Add another car</summary>
-        <form className="mt-3 flex gap-2" onSubmit={addCar}>
-          <input name="sticker" className="min-w-0 flex-1 rounded-xl border border-white/20 bg-panel px-3 py-2" placeholder="Sticker ID, e.g. DXB-002" aria-label="Sticker ID" required />
-          <button className="rounded-xl bg-gold px-4 font-semibold text-navy">Next</button>
-        </form>
-      </details>}
+      <div role="tablist" className="glass grid grid-cols-2 gap-1 p-1">
+        {[['active', 'Active', live.length], ['history', 'History', history.length]].map(([key, label, n]) =>
+          <button key={key} role="tab" aria-selected={tab === key} onClick={() => setTab(key)} className={`rounded-xl py-2 text-sm font-semibold transition ${tab === key ? 'bg-gold text-navy' : 'text-white/60 hover:bg-white/10'}`}>{label} ({n})</button>)}
+      </div>
 
-      {!alerts.length && <p className="rounded-2xl border border-dashed border-white/20 p-6 text-center text-sm text-white/60">No alerts yet. Scan your sticker from another phone to test.</p>}
-
-      {live.map(a => card(a, true))}
-      {!!alerts.length && !live.length && <p className="text-center text-sm text-white/60">No active alerts.</p>}
-
-      {!!history.length && <details className="rounded-2xl border border-white/10 p-3">
-        <summary className="cursor-pointer font-semibold">History ({history.length})</summary>
-        <div className="mt-3 space-y-3">
-          {history.map(a => card(a, false))}
-          <button className="w-full p-2 text-sm text-red-300" onClick={clearHistory}>{clearing ? 'Tap again to delete history' : 'Clear history'}</button>
-          <p className="text-center text-xs text-white/50">Alerts are deleted automatically after 7 days.</p>
-        </div>
-      </details>}
-
-      <footer className="pt-4 text-center text-sm space-y-3">
-        <button className="block w-full text-white/70" onClick={() => run(db.auth.signOut())}>Sign out</button>
-        <button className="block w-full text-red-300" onClick={remove}>{confirm ? 'Tap again to erase your account and data' : 'Delete my account and data'}</button>
-      </footer>
+      {tab === 'active' ? <>
+        {live.map(a => card(a, true))}
+        {!live.length && <div className="glass p-8 text-center text-sm text-white/55"><Check className="mx-auto mb-2 text-green-400" />No active alerts.</div>}
+      </> : <>
+        {history.map(a => card(a, false))}
+        {!history.length && <p className="p-6 text-center text-sm text-white/55">No history yet.</p>}
+        {!!history.length && <button className="w-full p-2 text-sm text-red-300" onClick={clearHistory}>{clearing ? 'Tap again to delete history' : 'Clear history'}</button>}
+        <p className="text-center text-xs text-white/40">Alerts are deleted automatically after 7 days.</p>
+      </>}
     </main>)
 }

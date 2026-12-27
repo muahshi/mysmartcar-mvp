@@ -1,16 +1,24 @@
 import { useEffect, useState } from 'react'
 import { db } from '../lib'
 import Bi from './Bi'
+import { AlertTriangle, Car, ChevronRight, Globe, Lightbulb, Lock, MessageSquare, Phone, Siren } from 'lucide-react'
+
+const CARDS = {
+  blocking: [Car, 'text-amber-300 bg-amber-400/15', 'hover:border-amber-400/60'],
+  window: [Lightbulb, 'text-sky-300 bg-sky-400/15', 'hover:border-sky-400/60'],
+  emergency: [Siren, 'text-red-300 bg-red-500/15', 'hover:border-red-400/60'],
+  custom: [MessageSquare, 'text-gold bg-gold/15', 'hover:border-gold/60'],
+}
 
 const T = {
   en: { dir: 'ltr', other: 'العربية', title: 'Contact the car owner', private: 'No phone numbers are shared.',
     blocking: 'Car is blocking mine', window: 'Window open or lights left on', emergency: 'Emergency / tow alert', custom: 'Send custom message',
     write: 'Type your message', send: 'Send', sent: 'Alert sent. Keep this page open for a reply.', seen: 'The owner has seen it.',
-    fail: 'Could not send. Try again.', limit: 'This car already has several alerts. Wait a few minutes.', danger: 'Life at risk? Call 999.', you: 'You', owner: 'Owner', reply: 'Owner replied', slow: 'Please wait a minute before sending again.', again: 'You can send a new alert in', sec: 's' },
+    fail: 'Could not send. Try again.', limit: 'This car already has several alerts. Wait a few minutes.', danger: 'Life at risk? Call 999.', pill: 'Private • No number shared', sticker: 'Sticker', sub: { blocking: 'Ask the owner to move the car', window: 'Something was left open or on', emergency: 'Towing or building security', custom: 'Write your own note' }, you: 'You', owner: 'Owner', reply: 'Owner replied', slow: 'Please wait a minute before sending again.', again: 'You can send a new alert in', sec: 's' },
   ar: { dir: 'rtl', other: 'English', title: 'تواصل مع مالك المركبة', private: 'لا تتم مشاركة أرقام الهواتف.',
     blocking: 'سيارة محجوبة', window: 'نافذة مفتوحة أو الأنوار مضاءة', emergency: 'تنبيه طوارئ أو سحب المركبة', custom: 'إرسال رسالة مخصصة',
     write: 'اكتب رسالتك', send: 'إرسال', sent: 'تم إرسال التنبيه. أبقِ الصفحة مفتوحة لانتظار الرد.', seen: 'اطّلع المالك على التنبيه.',
-    fail: 'تعذر الإرسال. حاول مرة أخرى.', limit: 'توجد عدة تنبيهات لهذه المركبة. انتظر بضع دقائق.', danger: 'هناك خطر على الحياة؟ اتصل على 999.', you: 'أنت', owner: 'المالك', reply: 'رد المالك', slow: 'يرجى الانتظار دقيقة قبل الإرسال مرة أخرى.', again: 'يمكنك إرسال تنبيه جديد بعد', sec: 'ث' },
+    fail: 'تعذر الإرسال. حاول مرة أخرى.', limit: 'توجد عدة تنبيهات لهذه المركبة. انتظر بضع دقائق.', danger: 'هناك خطر على الحياة؟ اتصل على 999.', pill: 'خصوصية تامة • لا تتم مشاركة الرقم', sticker: 'ملصق', sub: { blocking: 'اطلب من المالك تحريك المركبة', window: 'شيء ما تُرك مفتوحاً أو مضاءً', emergency: 'سحب المركبة أو أمن المبنى', custom: 'اكتب ملاحظتك' }, you: 'أنت', owner: 'المالك', reply: 'رد المالك', slow: 'يرجى الانتظار دقيقة قبل الإرسال مرة أخرى.', again: 'يمكنك إرسال تنبيه جديد بعد', sec: 'ث' },
 }
 
 export default function Scanner({ code }) {
@@ -54,29 +62,42 @@ export default function Scanner({ code }) {
       <button className="btn" disabled={busy || !text.trim()}>{t.send}</button>
     </form>)
 
+  const option = (kind, onClick, disabled) => {
+    const [Icon, tint, edge] = CARDS[kind]
+    return (
+      <button key={kind} className={`alt ${edge} flex items-center gap-4`} disabled={disabled} onClick={onClick}>
+        <span className={`rounded-xl p-3 ${tint}`}><Icon size={24} /></span>
+        <span className="flex-1"><b className="block font-semibold">{t[kind]}</b><span className="text-xs text-white/55">{t.sub[kind]}</span></span>
+        <ChevronRight size={18} className="text-white/30 rtl:rotate-180" />
+      </button>)
+  }
+
   return (
-    <main className="wrap">
-      <header className="flex items-center justify-between">
-        <b className="text-gold text-xl">MySmartCar</b>
-        <button className="text-cyan p-2" onClick={() => setLang(lang === 'en' ? 'ar' : 'en')}>{t.other}</button>
+    <main className="wrap pb-10">
+      <div className="flex justify-end">
+        <button className="glass flex items-center gap-2 px-3 py-2 text-sm" onClick={() => setLang(lang === 'en' ? 'ar' : 'en')}><Globe size={16} />{t.other}</button>
+      </div>
+      <header className="flex flex-col items-center gap-3 pb-3 text-center">
+        <img src="/icon-192.png" alt="" className="h-20 w-20 rounded-3xl border border-gold/40 shadow-lg shadow-gold/20" />
+        <p className="text-lg font-extrabold tracking-widest text-gold" dir="ltr">MY SMART CAR</p>
+        <h1 className="text-2xl font-extrabold">{t.title}</h1>
+        <span className="flex items-center gap-2 rounded-full border border-gold/30 bg-gold/10 px-3 py-1 text-xs text-gold"><Lock size={12} />{t.pill}</span>
+        <span className="text-xs text-white/50">{t.sticker} <b dir="ltr" className="text-white/80">{code}</b></span>
       </header>
-      <h1 className="text-2xl font-extrabold">{t.title}</h1>
-      <p className="text-white/70">{t.private}</p>
-      {err && <p role="alert" className="text-red-300">{t[err]}</p>}
+      {err && <p role="alert" className="glass flex items-center gap-2 !border-red-400/40 p-3 text-sm text-red-200"><AlertTriangle size={16} />{t[err]}</p>}
       {token ? <>
-        <div role="status" className={`rounded-2xl border p-4 ${last || thread?.seen ? 'border-green-400 bg-green-500/15 text-green-200' : 'border-cyan/40 text-cyan'}`}>
+        <div role="status" className={`rounded-2xl border p-4 backdrop-blur-md ${last || thread?.seen ? 'border-green-400/60 bg-green-500/15 text-green-200' : 'border-cyan/30 bg-cyan/5 text-cyan'}`}>
           <b className="block">{last ? '✅ ' + t.reply : thread?.seen ? '✅ ' + t.seen : t.sent}</b>
           {last && <div className="mt-2 text-lg text-white"><Bi text={last.body} /></div>}
         </div>
-        {thread?.messages.map(m => <p key={m.id} dir="auto" className="rounded-xl bg-panel p-3"><b>{t[m.sender === 'owner' ? 'owner' : 'you']}: </b><Bi text={m.body} /></p>)}
+        {thread?.messages.map(m => <div key={m.id} dir="auto" className="glass p-3 text-sm"><b className="text-gold">{t[m.sender === 'owner' ? 'owner' : 'you']}</b><Bi text={m.body} /></div>)}
         {box}
       </> : <>
-        {wait > 0 && <p className="text-cyan">{t.again} {wait}{t.sec}</p>}
-        {['blocking', 'window', 'emergency'].map(kind =>
-          <button key={kind} className="alt" disabled={busy || wait > 0} onClick={() => send({ code, kind })}>{t[kind]}</button>)}
-        <button className="alt" onClick={() => setOpen(!open)}>{t.custom}</button>
+        {wait > 0 && <p className="text-center text-sm text-cyan">{t.again} {wait}{t.sec}</p>}
+        {['blocking', 'window', 'emergency'].map(kind => option(kind, () => send({ code, kind }), busy || wait > 0))}
+        {option('custom', () => setOpen(!open), false)}
         {open && box}
       </>}
-      <p className="text-sm text-white/60">{t.danger}</p>
+      <a href="tel:999" className="flex items-center justify-center gap-2 rounded-2xl border border-red-400/30 bg-red-500/10 p-3 text-sm text-red-200 transition hover:bg-red-500/20"><Phone size={16} />{t.danger}</a>
     </main>)
 }
