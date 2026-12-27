@@ -22,7 +22,7 @@ export default function Dashboard() {
 
   async function load() {
     const c = await db.from('cars').select('id, plate, status')
-    const a = await db.from('alerts').select('id, car_id, kind, created_at, seen_at, messages(id, sender, body)').order('created_at', { ascending: false }).limit(30)
+    const a = await db.from('alerts').select('id, car_id, kind, created_at, seen_at, resolved_at, messages(id, sender, body)').order('created_at', { ascending: false }).limit(30)
     if (c.error || a.error) return setNote('Could not load. Check your connection.')
     setCars(c.data); setAlerts(a.data)
     const o = await db.from('owners').select('id, name').maybeSingle()
@@ -56,7 +56,7 @@ export default function Dashboard() {
     if (error) return setNote(error.message)
     await db.auth.signOut({ scope: 'local' })
   }
-  const isLive = a => Date.now() - new Date(a.created_at) < 2 * 3600000
+  const isLive = a => !a.resolved_at && Date.now() - new Date(a.created_at) < 2 * 3600000
   const live = alerts.filter(isLive), history = alerts.filter(a => !isLive(a))
   const unread = live.filter(a => !a.seen_at).length
   const save = async (e, car) => {
@@ -96,12 +96,14 @@ export default function Dashboard() {
             <h2 className="font-semibold leading-snug">{KIND[a.kind][1]}</h2>
             <p className="text-xs text-white/60">{cars.length > 1 ? (cars.find(c => c.id === a.car_id)?.plate || a.car_id) + ' · ' : ''}{ago(a.created_at)}</p>
           </div>
+          {a.resolved_at && <span className="rounded-full border border-green-400 px-2 py-1 text-xs text-green-300">Resolved</span>}
           {!a.seen_at && open && <span className="rounded-full bg-gold px-2 py-1 text-xs font-semibold text-navy">New</span>}
         </div>
         {[...a.messages].sort((x, y) => x.id - y.id).map(m => <p key={m.id} dir="auto"
           className={`w-fit max-w-[85%] rounded-2xl px-3 py-2 text-sm ${m.sender === 'owner' ? 'ml-auto bg-gold text-navy' : 'bg-white/10'}`}><Bi text={m.body} /></p>)}
         {open && !a.seen_at && <button className="btn" onClick={() => run(seen(a.id))}>Mark seen</button>}
         {open && <>
+          <button className="w-full rounded-xl border border-green-400/60 px-3 py-2 text-sm text-green-300" onClick={() => { const now = new Date().toISOString(); run(db.from('alerts').update({ resolved_at: now, seen_at: a.seen_at || now }).eq('id', a.id)) }}>✓ Mark resolved</button>
         <div className="grid gap-2">
           {QUICK.filter(q => !a.messages.some(m => m.sender === 'owner' && m.body === q)).map(q =>
             <button key={q} disabled={sending} onClick={() => reply(a.id, q)} className="rounded-xl border border-gold/40 px-3 py-2 text-xs disabled:opacity-50"><Bi text={q} /></button>)}
@@ -133,6 +135,13 @@ export default function Dashboard() {
       </section>}
       {pushOn && <button className="w-full rounded-xl border border-cyan/40 p-2 text-sm text-cyan disabled:opacity-50" disabled={testing} onClick={test}>{testing ? 'Sending test…' : 'Send test alert'}</button>}
       {note && <p role="status" className="text-sm text-cyan">{note}</p>}
+      {pushOn && <details className="text-sm text-white/70">
+        <summary className="cursor-pointer underline">No notification? How to enable</summary>
+        <ul className="mt-2 list-disc space-y-1 pl-5">
+          {(ios ? ['Use iOS 16.4 or later.', 'In Safari tap Share, then Add to Home Screen. Open MySmartCar from that icon and turn on alerts.', 'Settings > Notifications > MySmartCar: allow notifications and Lock Screen.', 'Check that Focus or Do Not Disturb is off.']
+            : ['Settings > Apps > MySmartCar or Chrome > Notifications: allow.', 'In the same app settings, open Battery and choose Unrestricted.', 'Check that Do Not Disturb is off.', 'Menu names differ between phones.']).map(t => <li key={t}>{t}</li>)}
+        </ul>
+      </details>}
 
       {cars.map(c => { const on = c.status === 'active'; return (
         <section key={c.id} className="rounded-2xl border border-gold/40 bg-gradient-to-br from-panel to-navy p-4 space-y-3">
