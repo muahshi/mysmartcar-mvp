@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { db, enablePush } from '../lib'
 
 const QUICK = ['Coming in 2 minutes / قادم خلال دقيقتين', 'Thank you, checking now / شكراً، سأتحقق الآن']
@@ -7,6 +7,7 @@ addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvent 
 
 export default function Dashboard() {
   const [cars, setCars] = useState([]), [alerts, setAlerts] = useState([]), [note, setNote] = useState('')
+  const [sending, setSending] = useState(false), lock = useRef(false)
   const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone
   const ios = /iphone|ipad/i.test(navigator.userAgent)
   async function load() {
@@ -25,7 +26,14 @@ export default function Dashboard() {
   }, [])
   const run = async q => { const { error } = await q; if (error) setNote(error.message); load() }
   const seen = id => db.from('alerts').update({ seen_at: new Date().toISOString() }).eq('id', id)
-  const reply = async (id, body) => { await run(db.from('messages').insert({ alert_id: id, sender: 'owner', body })); run(seen(id)) }
+  const reply = async (id, body) => {
+    if (lock.current) return false
+    lock.current = true; setSending(true)
+    try {
+      await run(db.from('messages').insert({ alert_id: id, sender: 'owner', body }))
+      await run(seen(id))
+    } finally { lock.current = false; setSending(false) }
+  }
 
   return (
     <main className="wrap">
@@ -43,8 +51,8 @@ export default function Dashboard() {
         <h2 className="font-semibold">{{ blocking: 'Blocking a car', window: 'Window or lights', emergency: 'Emergency / tow', custom: 'Message' }[a.kind]} ({a.car_id}), {new Date(a.created_at).toLocaleString('en-AE')}</h2>
         {[...a.messages].sort((x, y) => x.id - y.id).map(m => <p key={m.id} dir="auto">{m.sender === 'owner' ? 'You' : 'Scanner'}: {m.body}</p>)}
         {!a.seen_at && <button className="btn" onClick={() => run(seen(a.id))}>Mark seen</button>}
-        {QUICK.map(q => <button key={q} className="alt text-sm" onClick={() => reply(a.id, q)}>{q}</button>)}
-        <form onSubmit={e => { e.preventDefault(); reply(a.id, e.target.m.value); e.target.reset() }}>
+        {QUICK.map(q => <button key={q} className="alt text-sm" disabled={sending || a.messages.some(m => m.sender === 'owner' && m.body === q)} onClick={() => reply(a.id, q)}>{q}</button>)}
+        <form onSubmit={e => { e.preventDefault(); if (lock.current) return; reply(a.id, e.target.m.value); e.target.reset() }}>
           <input name="m" className="field" required maxLength={300} placeholder="Reply, then press Enter" />
         </form>
       </article>)}
