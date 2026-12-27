@@ -24,10 +24,10 @@ export default function Dashboard() {
 
   async function load() {
     const c = await db.from('cars').select('id, plate, status')
-    const a = await db.from('alerts').select('id, car_id, kind, created_at, seen_at, resolved_at, messages(id, sender, body)').order('created_at', { ascending: false }).limit(30)
+    const a = await db.from('alerts').select('id, car_id, kind, created_at, seen_at, resolved_at, messages(id, sender, body), notifications(channel, status)').order('created_at', { ascending: false }).limit(30)
     if (c.error || a.error) return setNote('Could not load. Check your connection.')
     setCars(c.data); setAlerts(a.data)
-    const o = await db.from('owners').select('id, name').maybeSingle()
+    const o = await db.from('owners').select('id, name, phone, whatsapp_opt_in_at, whatsapp_opt_out_at').maybeSingle()
     setOwner(o.data)
   }
   useEffect(() => {
@@ -101,6 +101,7 @@ export default function Dashboard() {
           {a.resolved_at && <span className="rounded-full border border-green-400 px-2 py-1 text-xs text-green-300">Resolved</span>}
           {!a.seen_at && open && <span className="rounded-full bg-gold px-2 py-1 text-xs font-semibold text-navy">New</span>}
         </div>
+        {a.notifications?.map(n => <p key={n.channel} className={`text-xs ${n.status === 'failed' ? 'text-red-300' : 'text-white/50'}`}>{n.channel === 'sms' ? 'SMS' : 'WhatsApp'}: {n.status}</p>)}
         {[...a.messages].sort((x, y) => x.id - y.id).map(m => <p key={m.id} dir="auto"
           className={`w-fit max-w-[85%] rounded-2xl px-3 py-2 text-sm ${m.sender === 'owner' ? 'ml-auto bg-gold text-navy' : 'bg-white/10'}`}><Bi text={m.body} /></p>)}
         {open && !a.seen_at && <button className="btn" onClick={() => run(seen(a.id))}>Mark seen</button>}
@@ -117,6 +118,13 @@ export default function Dashboard() {
         </>}
       </article>)
 
+  const waOn = !!owner?.whatsapp_opt_in_at && !owner.whatsapp_opt_out_at
+  const whatsapp = async e => {
+    e.preventDefault()
+    const { data, error } = await db.rpc('set_whatsapp', { enable: !waOn, number: waOn ? null : e.target.elements.phone.value.replace(/[\s-]/g, '') })
+    setNote(data === 'ok' ? (waOn ? 'WhatsApp alerts are off.' : 'WhatsApp alerts are on.') : data === 'bad_phone' ? 'Enter the number like +971501234567.' : error?.message || 'Activate a sticker first.')
+    load()
+  }
   const on = cars.some(c => c.status === 'active')
   const status = !pushOn ? ['bg-amber-400', 'Alerts are off on this phone'] : !on ? ['bg-white/40', cars.length ? 'Paused' : 'No sticker linked yet']
     : ['bg-green-400', unread ? `${unread} new alert${unread > 1 ? 's' : ''}` : 'All clear · Receiving alerts']
@@ -132,6 +140,14 @@ export default function Dashboard() {
       {menu && <section className="glass p-2">
         <button className="row" onClick={alertsOn}>{pushOn ? <Bell size={18} className="text-cyan" /> : <BellOff size={18} />}{pushOn ? 'Alerts are on' : 'Turn on alerts'}</button>
         {pushOn && <button className="row" disabled={testing} onClick={test}><Send size={18} />{testing ? 'Sending test…' : 'Send test alert'}</button>}
+        {owner && <form className="space-y-2 p-3 text-sm" onSubmit={whatsapp}>
+          <p>WhatsApp alerts: <b>{waOn ? 'On' : 'Off'}</b></p>
+          {!waOn && <>
+            <input name="phone" className="field" type="tel" dir="ltr" required aria-label="WhatsApp number" placeholder="+971501234567" defaultValue={owner.phone} />
+            <label className="flex gap-2 text-xs text-white/60"><input type="checkbox" required />I agree to receive alerts about my car on WhatsApp at this number, sent through Twilio. SMS may be used if WhatsApp fails. I can turn this off here or reply STOP.</label>
+          </>}
+          <button className={waOn ? 'w-full text-red-300' : 'btn'}>{waOn ? 'Turn off WhatsApp alerts' : 'Turn on WhatsApp alerts'}</button>
+        </form>}
         <details className="p-3 text-sm"><summary className="cursor-pointer">How to enable notifications</summary>
           <ul className="mt-2 list-disc space-y-1 pl-5 text-white/60">
             {(ios ? ['Use iOS 16.4 or later.', 'In Safari tap Share, then Add to Home Screen. Open that icon and turn on alerts.', 'Settings > Notifications > MySmartCar: allow, including Lock Screen.', 'Check that Focus is off.']
